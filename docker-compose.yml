@@ -11,6 +11,8 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3847}
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PANI_MODEL_NAME: ${PANI_MODEL_NAME:-claude-sonnet-5-5}
     ports:
       - "127.0.0.1:3847:3847"
     volumes:

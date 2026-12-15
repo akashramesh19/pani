@@ -39,7 +39,8 @@ export default async function RolePage({
   const answers = json<Record<string, string>>(role.answersJson, {});
   const questions = json<{ key: string; prompt: string }[]>(role.unansweredJson, []);
   const accepted = new Set(json<string[]>(role.acceptedGaps, []));
-  const reasons = json<{ reasons?: string[] }>(role.scoreBreakdown, {}).reasons ?? [];
+  const breakdown = json<{ reasons?: string[]; fitNote?: string; modelRank?: number }>(role.scoreBreakdown, {});
+  const reasons = breakdown.reasons ?? [];
   const holds = json<string[]>(role.holdReasons, []);
   const recruiter = json<{ name?: string; email?: string; phone?: string; profile?: string }>(role.recruiterJson, {});
   const log = json<{ message: string; reply: string }[]>(role.changeLog, []);
@@ -63,7 +64,8 @@ export default async function RolePage({
         <Card>
           <CardHeader><CardTitle>Fit</CardTitle></CardHeader>
           <CardContent className="grid gap-2 text-sm">
-            <p>Score {role.score ?? "unset"} · visa {role.visaFlag || "unset"} · apply path {role.applyPath || "unset"}</p>
+            <p>Score {role.score ?? "unset"}{breakdown.modelRank != null ? ` · Claude rank ${breakdown.modelRank}` : ""} · visa {role.visaFlag || "unset"} · apply path {role.applyPath || "unset"}</p>
+            {breakdown.fitNote ? <p>{breakdown.fitNote}</p> : null}
             <p>Proposed salary {role.salaryProposed ?? "unset"}{role.salarySubmitted != null ? ` · submitted ${role.salarySubmitted}` : ""}</p>
             <p>{reasons.join(" ")}</p>
             {holds.length > 0 ? <p>Held back: {holds.join(" ")}</p> : null}

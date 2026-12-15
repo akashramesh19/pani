@@ -323,7 +323,18 @@ export function dryRunEnabled() {
 }
 
 export function listRoles() {
-  return (db().prepare("SELECT * FROM roles ORDER BY score DESC, created_at DESC").all() as RoleSql[]).map(mapRole);
+  return (
+    db()
+      .prepare(
+        `SELECT * FROM roles
+         ORDER BY
+           CASE WHEN json_extract(score_breakdown, '$.modelRank') IS NULL THEN 1 ELSE 0 END,
+           CAST(json_extract(score_breakdown, '$.modelRank') AS INTEGER) ASC,
+           score DESC,
+           created_at DESC`,
+      )
+      .all() as RoleSql[]
+  ).map(mapRole);
 }
 
 export function getRole(id: string) {

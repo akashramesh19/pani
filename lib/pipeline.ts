@@ -30,8 +30,20 @@ import { searchLinkedIn, searchSeek } from "@/lib/boards";
 import type { Listing } from "@/lib/listings";
 import { buildMatrix, unansweredQuestions, type Matrix } from "@/lib/matrix";
 import { sendBriefing } from "@/lib/mail";
+import { completeText, modelConfigured } from "@/lib/model";
 import { writeResumePdf } from "@/lib/pdf";
 import { proposedSalary, rankRole } from "@/lib/rank";
+import {
+  CHANGE_SYSTEM,
+  REASON_SYSTEM,
+  applyReasoning,
+  changePrompt,
+  guardChange,
+  parseModelJson,
+  reasonPrompt,
+  type ChangePatch,
+  type ReasonReply,
+} from "@/lib/reason";
 import { allocateResumePath } from "@/lib/resume-path";
 import {
   applyPathFor,
@@ -69,6 +81,8 @@ export async function morningRun(options?: { listings?: Listing[]; skipLive?: bo
     lines.push(`Ranked ${ranked.ranked}. Held back ${ranked.held}.`);
     const packed = await packRun(runId);
     lines.push(`Resumes saved ${packed.saved}. Packet failures ${packed.failed}.`);
+    const reasoned = await reasonRun(runId);
+    lines.push(reasoned.line);
     const mail = await sendRunMail(runId, lines.join("\n"));
     lines.push(mail.line);
     const report = lines.join("\n");
@@ -236,6 +250,71 @@ async function packRun(runId: string) {
   return { saved, failed };
 }
 
+async function reasonRun(runId: string) {
+  if (!modelConfigured()) return { line: "Fit order is the rule score. No Claude key is set." };
+  const ready = rolesByStatus("packet_ready").filter((role) => role.runId === runId);
+  if (ready.length === 0) return { line: "Fit order is the rule score. No survivors to read." };
+  const facts = listFacts().filter((fact) => fact.status === "accepted");
+  const factText = new Map(facts.map((fact) => [fact.id, fact.text]));
+  const prepared = ready.flatMap((role) => {
+    const matrix = json<Matrix | null>(role.matrixJson, null);
+    if (!matrix) return [];
+    const answers = json<Record<string, string>>(role.answersJson, {});
+    const questions = json<{ key: string; prompt: string }[]>(role.unansweredJson, []);
+    const breakdown = json<{ reasons?: string[] }>(role.scoreBreakdown, {});
+    const gaps = matrix.requirements.filter((item) => item.level === "must" && item.factIds.length === 0).map((item) => item.label);
+    return [{ role, matrix, answers, questions, breakdown, gaps }];
+  });
+  const text = await completeText(
+    REASON_SYSTEM,
+    reasonPrompt({
+      facts: facts.map((fact) => ({ id: fact.id, kind: fact.kind, text: fact.text })),
+      roles: prepared.map((item) => ({
+        id: item.role.id,
+        title: item.role.title,
+        company: item.role.company,
+        description: item.role.description,
+        reasons: item.breakdown.reasons ?? [],
+        gaps: item.gaps,
+        empty: item.questions.filter((question) => !item.answers[question.key]?.trim()),
+      })),
+    }),
+  );
+  const reply = text ? parseModelJson<ReasonReply>(text) : null;
+  if (!reply) return { line: "Claude did not answer. Fit order is the rule score." };
+  const updates = applyReasoning({
+    reply,
+    acceptedIds: new Set(factText.keys()),
+    factText,
+    roles: prepared.map((item) => ({
+      id: item.role.id,
+      matrix: item.matrix,
+      answers: item.answers,
+      emptyKeys: item.questions.filter((question) => !item.answers[question.key]?.trim()).map((question) => question.key),
+      selectedFactIds: json<string[]>(item.role.selectedFactIds, []),
+    })),
+  });
+  for (const update of updates) {
+    const current = prepared.find((item) => item.role.id === update.id);
+    if (!current) continue;
+    const unanswered = current.questions.filter((question) => !update.answers[question.key]?.trim());
+    patchRole(update.id, {
+      matrix_json: JSON.stringify(update.matrix),
+      selected_fact_ids: JSON.stringify(update.selectedFactIds),
+      answers_json: JSON.stringify(update.answers),
+      unanswered_json: JSON.stringify(unanswered),
+      score_breakdown: JSON.stringify({
+        reasons: current.breakdown.reasons ?? [],
+        fitNote: update.fitNote,
+        modelRank: update.modelRank,
+      }),
+    });
+    await rewritePdf(update.id);
+  }
+  if (updates.length === 0) return { line: "Claude did not answer. Fit order is the rule score." };
+  return { line: `Claude ordered ${updates.length} roles.` };
+}
+
 async function packRole(
   role: RoleRow,
   name: string,
@@ -335,12 +414,13 @@ async function sendRunMail(runId: string, reportLead: string) {
 }
 
 function roleBlock(role: RoleRow, origin: string) {
-  const breakdown = json<{ reasons?: string[] }>(role.scoreBreakdown, {});
+  const breakdown = json<{ reasons?: string[]; fitNote?: string }>(role.scoreBreakdown, {});
   const recruiter = json<{ name?: string; email?: string; phone?: string; profile?: string }>(role.recruiterJson, {});
   const recruiterLine = [recruiter.name, recruiter.email, recruiter.phone, recruiter.profile].filter(Boolean).join(", ");
   const matrix = json<Matrix | null>(role.matrixJson, null);
   const gaps = matrix?.requirements.filter((item) => item.level === "must" && item.factIds.length === 0).map((item) => item.label) ?? [];
   return [
+    ...(breakdown.fitNote ? [`Why this one: ${breakdown.fitNote}`] : []),
     `${role.title} at ${role.company}`,
     `${role.location} · ${role.applyPath || "external"} · ${role.postingUrl}`,
     `Fit: ${(breakdown.reasons ?? []).join(" ")}`,
@@ -391,6 +471,12 @@ export async function applyChange(id: string, message: string) {
   const selected = json<string[]>(role.selectedFactIds, []);
   const answers = json<Record<string, string>>(role.answersJson, {});
   const log = json<{ message: string; reply: string }[]>(role.changeLog, []);
+  if (modelConfigured()) {
+    const reply = await claudeChange(role, facts, matrix, selected, answers, message);
+    log.push({ message, reply });
+    patchRole(id, { change_log: JSON.stringify(log) });
+    return { ok: true, reply };
+  }
   let reply = "Pani left the packet as it was. Say a salary, a notice period, a bullet to use, or ask to shorten the headline.";
   const salary = message.match(/salary\s*\$?([\d,]+)/i);
   if (salary) {
@@ -439,6 +525,56 @@ export async function applyChange(id: string, message: string) {
   log.push({ message, reply });
   patchRole(id, { change_log: JSON.stringify(log) });
   return { ok: true, reply };
+}
+
+async function claudeChange(
+  role: RoleRow,
+  facts: ReturnType<typeof listFacts>,
+  matrix: Matrix | null,
+  selected: string[],
+  answers: Record<string, string>,
+  message: string,
+) {
+  const factText = new Map(facts.map((fact) => [fact.id, fact.text]));
+  const text = await completeText(
+    CHANGE_SYSTEM,
+    changePrompt({
+      message,
+      facts: facts.map((fact) => ({ id: fact.id, text: fact.text })),
+      salary: role.salaryProposed,
+      headline: role.headline,
+      selectedFactIds: selected,
+      answers,
+    }),
+  );
+  const patch = text ? parseModelJson<ChangePatch>(text) : null;
+  if (!patch) return "Claude did not answer. The packet was left as it was.";
+  const guarded = guardChange({
+    patch,
+    acceptedIds: new Set(factText.keys()),
+    factText,
+    current: { salary: role.salaryProposed, headline: role.headline, selectedFactIds: selected, answers },
+  });
+  if (!guarded.ok) return guarded.reply;
+  if (Object.keys(guarded.bank).length > 0) saveAnswers(guarded.bank);
+  const questions = json<{ key: string; prompt: string }[]>(role.unansweredJson, []);
+  const unanswered = questions.filter((question) => !guarded.answers[question.key]?.trim());
+  if (matrix) {
+    matrix.selectedFactIds = guarded.selectedFactIds;
+    for (const factId of guarded.selectedFactIds) {
+      if (!matrix.availableFactIds.includes(factId)) matrix.availableFactIds.push(factId);
+    }
+  }
+  patchRole(role.id, {
+    salary_proposed: guarded.salary,
+    headline: guarded.headline,
+    selected_fact_ids: JSON.stringify(guarded.selectedFactIds),
+    answers_json: JSON.stringify(guarded.answers),
+    unanswered_json: JSON.stringify(unanswered),
+    ...(matrix ? { matrix_json: JSON.stringify(matrix) } : {}),
+  });
+  await rewritePdf(role.id);
+  return guarded.reply;
 }
 
 async function rewritePdf(id: string) {

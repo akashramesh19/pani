@@ -47,6 +47,7 @@ export default async function HomePage() {
           ) : (
             roles.map((role) => {
               const reasons = json<string[]>(role.holdReasons, []);
+              const breakdown = json<{ fitNote?: string; modelRank?: number }>(role.scoreBreakdown, {});
               return (
                 <Link key={role.id} href={`/roles/${role.id}`} className="block">
                   <Card className="transition hover:bg-muted/40">
@@ -57,11 +58,17 @@ export default async function HomePage() {
                         </CardTitle>
                         <p className="text-sm text-muted-foreground">
                           {role.location || "Location unset"} {role.score != null ? `· score ${role.score}` : ""}
+                          {breakdown.modelRank != null ? ` · Claude rank ${breakdown.modelRank}` : ""}
                         </p>
                       </div>
                       <Badge variant={role.status === "held_back" ? "outline" : "secondary"}>{statusLabel(role.status)}</Badge>
                     </CardHeader>
-                    {reasons.length > 0 ? <CardContent className="text-sm">{reasons.join(" ")}</CardContent> : null}
+                    {breakdown.fitNote || reasons.length > 0 ? (
+                      <CardContent className="text-sm">
+                        {breakdown.fitNote ? <p>{breakdown.fitNote}</p> : null}
+                        {reasons.length > 0 ? <p>{reasons.join(" ")}</p> : null}
+                      </CardContent>
+                    ) : null}
                   </Card>
                 </Link>
               );

@@ -25,6 +25,7 @@ On the server, install Docker and clone the repo. Copy `.env.example` to `.env` 
 
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` so the briefing can leave your inbox
 - `APP_ORIGIN` to the Tailscale URL below, so the links in that email open the desk
+- `ANTHROPIC_API_KEY` so Claude Sonnet 5.5 can order the roles that passed the rules and draft blank answers. `PANI_MODEL_NAME` defaults to `claude-sonnet-5-5`. A Pro plan needs a Claude Console key. Max includes $100 a month of API credit and Ultra includes $200. If the key is missing, or Claude does not answer, the briefing still goes out in rule-score order.
 
 Then:
 
