@@ -313,6 +313,8 @@ export function setSetting(key: string, value: string) {
 }
 
 export function resumesDir() {
+  const fromEnv = process.env.PANI_RESUMES?.trim();
+  if (fromEnv) return fromEnv;
   return getSetting("resumes_dir", path.join(os.homedir(), "Documents", "resumes"));
 }
 

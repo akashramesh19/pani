@@ -99,6 +99,15 @@ test("morning run dedups, ranks, saves a pdf, and dry-run apply waits", async ()
     email: "akash@example.com",
   });
   store.setSetting("resumes_dir", path.join(dir, "resumes"));
+  const previousResumes = process.env.PANI_RESUMES;
+  process.env.PANI_RESUMES = path.join(dir, "from-env");
+  try {
+    assert.equal(store.resumesDir(), path.join(dir, "from-env"));
+  } finally {
+    if (previousResumes === undefined) delete process.env.PANI_RESUMES;
+    else process.env.PANI_RESUMES = previousResumes;
+  }
+  assert.equal(store.resumesDir(), path.join(dir, "resumes"));
   store.setSetting("dry_run", "1");
   store.addFact({
     status: "accepted",

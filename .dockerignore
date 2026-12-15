@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+data
+*.sqlite
+*.sqlite-*
+*.md
+.env*
+!.env.example

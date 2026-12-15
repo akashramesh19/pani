@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    image: pani:local
+    restart: unless-stopped
+    environment:
+      TZ: Australia/Melbourne
+      NODE_ENV: production
+      PANI_DB: /data/pani.sqlite
+      PANI_RESUMES: /resumes
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3847}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+    ports:
+      - "127.0.0.1:3847:3847"
+    volumes:
+      - pani-data:/data
+      - pani-resumes:/resumes
+
+  scheduler:
+    image: pani:local
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      TZ: Australia/Melbourne
+      PANI_URL: http://app:3847
+    command: ["node", "scripts/morning-schedule.mjs"]
+
+volumes:
+  pani-data:
+    name: pani-data
+  pani-resumes:
+    name: pani-resumes
