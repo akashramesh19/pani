@@ -34,7 +34,7 @@ export default async function ProfilePage() {
             <Field name="stack" label="Stack you want to search toward" defaultValue={profile.stack.join(", ")} />
             <label className="grid gap-2 text-sm">
               <Label>Seniority</Label>
-              <select name="seniority" defaultValue={profile.seniority} className="h-8 rounded-lg border bg-background px-2">
+              <select name="seniority" defaultValue={profile.seniority} className="h-8 rounded-lg border border-input bg-input/40 px-2 text-foreground">
                 {["intern", "junior", "mid", "senior", "staff", "principal"].map((item) => (
                   <option key={item}>{item}</option>
                 ))}
@@ -42,7 +42,7 @@ export default async function ProfilePage() {
             </label>
             <label className="grid gap-2 text-sm">
               <Label>Work rights</Label>
-              <select name="workRights" defaultValue={profile.workRights} className="h-8 rounded-lg border bg-background px-2">
+              <select name="workRights" defaultValue={profile.workRights} className="h-8 rounded-lg border border-input bg-input/40 px-2 text-foreground">
                 <option value="citizen">Citizen</option>
                 <option value="pr">Permanent resident</option>
                 <option value="visa_full">Visa with full work rights</option>
